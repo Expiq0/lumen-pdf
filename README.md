@@ -4,8 +4,8 @@ A dark-first desktop PDF reader and annotator built with Tauri 2, Rust, React, T
 
 ## Download for Windows
 
-- [Setup installer](https://github.com/Expiq0/lumen-pdf/releases/download/v0.1.0/Lumen-PDF-v0.1.0-x64-setup.exe) — standard Windows installation.
-- [Portable executable](https://github.com/Expiq0/lumen-pdf/releases/download/v0.1.0/Lumen-PDF-v0.1.0-x64-portable.exe) — run directly without installing.
+- [Setup installer](https://github.com/Expiq0/lumen-pdf/releases/download/v0.1.1/Lumen-PDF-v0.1.1-x64-setup.exe) — standard Windows installation.
+- [Portable executable](https://github.com/Expiq0/lumen-pdf/releases/download/v0.1.1/Lumen-PDF-v0.1.1-x64-portable.exe) — run directly without installing.
 - [All releases](https://github.com/Expiq0/lumen-pdf/releases) — release notes and earlier versions.
 
 Windows needs the WebView2 runtime. The source build requirements are listed below.
@@ -85,7 +85,7 @@ cd ..
 npm.cmd run tauri build
 ```
 
-The standalone executable is `src-tauri/target/release/lumen_pdf.exe`. The installer is `src-tauri/target/release/bundle/nsis/Lumen PDF_0.1.0_x64-setup.exe`. The Windows bundle target is explicitly NSIS, so WiX and Windows VBScript are not required. Run the same build command on other operating systems after selecting their desired bundle targets in `src-tauri/tauri.conf.json`.
+The standalone executable is `src-tauri/target/release/lumen_pdf.exe`. The installer is `src-tauri/target/release/bundle/nsis/Lumen PDF_0.1.1_x64-setup.exe`. The Windows bundle target is explicitly NSIS, so WiX and Windows VBScript are not required. Run the same build command on other operating systems after selecting their desired bundle targets in `src-tauri/tauri.conf.json`.
 
 If Cargo fails to contact crates.io with a Windows Schannel TLS error, `tools/cargo_registry_proxy.py` provides a localhost bridge using Python's TLS stack. In one terminal, run `python tools/cargo_registry_proxy.py`. In another, create `.cargo-local/config.toml` with the content below, set `CARGO_HOME` to that folder, and run the Cargo commands above. This is a local build workaround; the committed `Cargo.lock` still uses the standard crates.io source.
 

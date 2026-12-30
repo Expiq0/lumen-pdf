@@ -1,6 +1,6 @@
 [package]
 name = "lumen_pdf"
-version = "0.1.0"
+version = "0.1.1"
 description = "A cross-platform PDF reader and annotator"
 edition = "2021"
 

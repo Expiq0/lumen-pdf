@@ -11,6 +11,7 @@ import { exportOverlay } from './exportOverlay';
 import PdfCanvas from './PdfCanvas';
 import TranslateSidebar from './TranslateSidebar';
 import Thumbnail from './Thumbnail';
+import { isUiLanguage, UI_LANGUAGES, uiText } from './i18n';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 
@@ -22,7 +23,7 @@ const uid = () => crypto.randomUUID();
 const flattenOutline = (items: OutlineItem[], depth = 0): { item: OutlineItem; depth: number }[] => items.flatMap(item => [{ item, depth }, ...flattenOutline(item.items || [], depth + 1)]);
 
 function readSettings(): Settings {
-  try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('lumen-settings') || '{}') }; }
+  try { const stored = JSON.parse(localStorage.getItem('lumen-settings') || '{}'); return { ...DEFAULT_SETTINGS, ...stored, language: isUiLanguage(stored.language) ? stored.language : DEFAULT_SETTINGS.language }; }
   catch { return DEFAULT_SETTINGS; }
 }
 
@@ -65,6 +66,9 @@ export default function App() {
   const translationCounter = useRef(0);
   const revision = useRef(0);
   const ar = settings.language === 'ar';
+  const t = uiText(settings.language);
+
+  useEffect(() => { document.documentElement.lang = settings.language; document.documentElement.dir = ar ? 'rtl' : 'ltr'; }, [settings.language, ar]);
 
   const notify = useCallback((message: string) => { setToast(message); window.setTimeout(() => setToast(''), 3000); }, []);
   useEffect(() => { const { libreKey: _libreKey, deeplKey: _deeplKey, ...preferences } = settings; localStorage.setItem('lumen-settings', JSON.stringify(preferences)); }, [settings]);
@@ -79,16 +83,16 @@ export default function App() {
   const file = useMemo(() => opened ? { data: Uint8Array.from(atob(opened.base64), char => char.charCodeAt(0)) } : null, [opened?.base64]);
 
   const loadPath = useCallback(async (path: string) => {
-    if (!path.toLowerCase().endsWith('.pdf')) { notify('Choose a PDF file'); return; }
+    if (!path.toLowerCase().endsWith('.pdf')) { notify(t.choosePdf); return; }
     setBusy(true);
     try {
       const doc = await invoke<OpenedPdf>('open_pdf', { path });
       setOpened(doc); setPdf(null); setPage(1); setPageInput('1'); setAnnotations(JSON.parse(doc.annotations) as Annotation[]);
       revision.current = 0; setHistory([]); setDirty(false); setSelection(null); setActiveTextBoxId(null); setTranslated(''); setTranslationSource(''); setTranslateOpen(false); setFit('width');
-      notify(ar ? 'تم فتح الملف' : 'Document opened');
+      notify(t.opened);
     } catch (error) { notify(String(error)); }
     finally { setBusy(false); }
-  }, [notify, ar]);
+  }, [notify, t]);
   const chooseFile = useCallback(async () => {
     try { const path = await openDialog({ multiple: false, filters: [{ name: 'PDF documents', extensions: ['pdf'] }] }); if (typeof path === 'string') await loadPath(path); }
     catch (error) { notify(String(error)); }
@@ -116,14 +120,14 @@ export default function App() {
   async function jumpOutline(item: OutlineItem) {
     if (!pdf || !item.dest) return;
     try { const destination = typeof item.dest === 'string' ? await pdf.getDestination(item.dest) : item.dest; if (!destination) return; const index = await pdf.getPageIndex(destination[0] as never); jump(index + 1); }
-    catch { notify('Could not open outline location'); }
+    catch { notify(t.outlineError); }
   }
   function mutate(next: Annotation[]) { revision.current++; setHistory(old => [...old.slice(-39), annotations]); setAnnotations(next); setDirty(true); }
   function addAnnotation(item: Annotation) { mutate([...annotations, item]); }
   function updateAnnotation(id: string, patch: Partial<Annotation>) { revision.current++; setAnnotations(old => old.map(item => item.id === id ? { ...item, ...patch } as Annotation : item)); setDirty(true); }
   function eraseAnnotation(id: string) { if (annotations.some(item => item.id === id)) mutate(annotations.filter(item => item.id !== id)); if (activeTextBoxId === id) setActiveTextBoxId(null); }
   useEffect(() => { if (activeTextBoxId && !annotations.some(item => item.id === activeTextBoxId)) setActiveTextBoxId(null); }, [activeTextBoxId, annotations]);
-  function undo() { if (!history.length) return; revision.current++; setAnnotations(history.at(-1)!); setHistory(history.slice(0, -1)); setDirty(true); notify(ar ? 'تم التراجع' : 'Undone'); }
+  function undo() { if (!history.length) return; revision.current++; setAnnotations(history.at(-1)!); setHistory(history.slice(0, -1)); setDirty(true); notify(t.undone); }
   function validPdfSelection(selectedPage: number, root: HTMLElement) {
     const selected = window.getSelection();
     const layer = root.querySelector('.react-pdf__Page__textContent');
@@ -157,7 +161,7 @@ export default function App() {
   function highlightSelection() {
     if (!selection) return;
     mutate([...annotations, { id: uid(), page: selection.page, color, kind: 'selection', rects: selection.rects }]);
-    window.getSelection()?.removeAllRanges(); setSelection(null); notify(ar ? 'تم التظليل' : 'Highlighted selection');
+    window.getSelection()?.removeAllRanges(); setSelection(null); notify(t.highlighted);
   }
   const translate = useCallback(async (value?: string) => {
     const text = value || selection?.text || translationSource;
@@ -185,7 +189,7 @@ export default function App() {
     const id = uid();
     addAnnotation({ id, page, color, kind: 'text', x, y, width, height, text: translated, fontSize: 16, align: target === 'ar' ? 'right' : 'left', direction: target === 'ar' ? 'rtl' : 'ltr', fontFamily: target === 'ar' ? 'cairo' : 'system', background: '#ffffff' });
     setActiveTextBoxId(id); setTool('select'); setSelection(null);
-    notify(ar ? 'أُدرجت الترجمة في مربع نص' : 'Translation inserted in a text box');
+    notify(t.inserted);
   }
   const saveDocument = useCallback(async (asNew: boolean) => {
     if (!opened || !pdf || busy) return;
@@ -211,10 +215,10 @@ export default function App() {
       await invoke('save_pdf', { request: { sourceBase64: opened.base64, outputPath, annotations: JSON.stringify(annotations), overlays } });
       if (asNew) setOpened(old => old ? { ...old, path: outputPath, name: outputPath.split(/[\\/]/).at(-1) || old.name } : old);
       if (revision.current === savedRevision) setDirty(false);
-      notify(asNew ? (ar ? 'تم الحفظ كملف جديد' : 'Saved as new file') : (ar ? 'تم الحفظ' : 'Saved'));
+      notify(asNew ? t.savedAs : t.saved);
     } catch (error) { notify(String(error)); }
     finally { setBusy(false); }
-  }, [opened, pdf, busy, annotations, notify, ar]);
+  }, [opened, pdf, busy, annotations, notify, t]);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       const command = event.ctrlKey || event.metaKey;
@@ -227,46 +231,46 @@ export default function App() {
     window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown);
   });
   const tools: { id: Tool; icon: typeof MousePointer2; label: string }[] = [
-    { id: 'select', icon: MousePointer2, label: ar ? 'تحديد' : 'Select' }, { id: 'highlighter', icon: Highlighter, label: ar ? 'تظليل' : 'Highlight' },
-    { id: 'pen', icon: PenLine, label: ar ? 'قلم' : 'Pen' }, { id: 'eraser', icon: Trash2, label: ar ? 'ممحاة' : 'Eraser' },
-    { id: 'text', icon: Type, label: ar ? 'مربع نصي' : 'Text box' }, { id: 'card', icon: StickyNote, label: ar ? 'كارت للنص' : 'Text card' },
+    { id: 'select', icon: MousePointer2, label: t.select }, { id: 'highlighter', icon: Highlighter, label: t.highlight },
+    { id: 'pen', icon: PenLine, label: t.pen }, { id: 'eraser', icon: Trash2, label: t.eraser },
+    { id: 'text', icon: Type, label: t.textBox }, { id: 'card', icon: StickyNote, label: t.textCard },
   ];
 
-  return <div className={`app-shell ${dark ? 'theme-dark' : 'theme-light'}`}>
+  return <div dir={ar ? 'rtl' : 'ltr'} className={`app-shell ${dark ? 'theme-dark' : 'theme-light'}`}>
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><BookOpen size={20} strokeWidth={2.1}/></span><span>Lumen<span className="brand-dot">.</span></span></div>
       <div className="header-divider"/>
-      <button className="top-button open-button" onClick={chooseFile} title="Open PDF"><FolderOpen size={17}/><span>{ar ? 'فتح PDF' : 'Open PDF'}</span></button>
-      <div className="document-title" title={opened?.path || ''}><FileText size={16}/><span>{opened?.name || (ar ? 'لا يوجد ملف مفتوح' : 'No document open')}</span>{dirty && <span className="dirty-dot" title="Unsaved changes"/>}</div>
+      <button className="top-button open-button" onClick={chooseFile} title={t.openPdf}><FolderOpen size={17}/><span>{t.openPdf}</span></button>
+      <div className="document-title" title={opened?.path || ''}><FileText size={16}/><span>{opened?.name || (t.noDocument)}</span>{dirty && <span className="dirty-dot" title={t.unsaved}/>}</div>
       <div className="header-spacer"/>
-      <button className="icon-button top-action" onClick={() => setDark(!dark)} title={dark ? 'Light interface' : 'Dark interface'} aria-label="Toggle interface theme">{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
-      <button className={`top-button ${documentDark ? 'pressed' : ''}`} onClick={() => setDocumentDark(!documentDark)} title="Toggle document dark mode" aria-pressed={documentDark}><Moon size={16}/><span>{ar ? 'وضع القراءة' : 'Page dark'}</span></button>
-      <button className={`top-button ${translateOpen ? 'pressed' : ''}`} onClick={() => setTranslateOpen(!translateOpen)} title="Translate sidebar" aria-pressed={translateOpen}><Languages size={17}/><span>{ar ? 'ترجمة' : 'Translate'}</span></button>
+      <button className="icon-button top-action" onClick={() => setDark(!dark)} title={dark ? t.lightTheme : t.darkTheme} aria-label={t.toggleTheme}>{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
+      <button className={`top-button ${documentDark ? 'pressed' : ''}`} onClick={() => setDocumentDark(!documentDark)} title={t.togglePageDark} aria-pressed={documentDark}><Moon size={16}/><span>{t.pageDark}</span></button>
+      <button className={`top-button ${translateOpen ? 'pressed' : ''}`} onClick={() => setTranslateOpen(!translateOpen)} title={t.translateSidebar} aria-pressed={translateOpen}><Languages size={17}/><span>{t.translate}</span></button>
       <div className="header-divider"/>
-      <button className="icon-button top-action" title="Settings" aria-label="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={18}/></button>
-      <button className="save-button" onClick={() => void saveDocument(false)} disabled={!opened || busy} title="Save (Ctrl/Cmd+S)"><Save size={16}/><span>{ar ? 'حفظ' : 'Save'}</span></button>
-      <button className="icon-button top-action" onClick={() => void saveDocument(true)} disabled={!opened || busy} title="Save As (Ctrl/Cmd+Shift+S)" aria-label="Save as"><ArrowDownToLine size={18}/></button>
+      <button className="icon-button top-action" title={t.settings} aria-label={t.settings} onClick={() => setSettingsOpen(true)}><Settings2 size={18}/></button>
+      <button className="save-button" onClick={() => void saveDocument(false)} disabled={!opened || busy} title={`${t.save} (Ctrl/Cmd+S)`}><Save size={16}/><span>{t.save}</span></button>
+      <button className="icon-button top-action" onClick={() => void saveDocument(true)} disabled={!opened || busy} title={`${t.saveAs} (Ctrl/Cmd+Shift+S)`} aria-label={t.saveAs}><ArrowDownToLine size={18}/></button>
     </header>
     <div className="workspace">
-      {opened && file ? <Document file={file} onLoadSuccess={documentLoaded} onLoadError={error => notify(error.message)} loading={<div className="document-loading"><div className="loading-ring"/><span>{ar ? 'جارٍ فتح المستند…' : 'Opening document…'}</span></div>} className="document-frame">
+      {opened && file ? <Document file={file} onLoadSuccess={documentLoaded} onLoadError={error => notify(error.message)} loading={<div className="document-loading"><div className="loading-ring"/><span>{t.opening}</span></div>} className="document-frame">
         <AnimatePresence initial={false}>{drawer && <motion.aside className="page-drawer" initial={{ width: 0, opacity: 0 }} animate={{ width: 202, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 360, damping: 36 }}>
-          <div className="drawer-inner"><div className="drawer-head"><span>{ar ? 'المستند' : 'DOCUMENT'}</span><button className="icon-button" title="Close drawer" aria-label="Close drawer" onClick={() => setDrawer(false)}><PanelLeftClose size={17}/></button></div><div className="drawer-tabs"><button className={drawerTab === 'pages' ? 'active' : ''} onClick={() => setDrawerTab('pages')}>{ar ? 'الصفحات' : 'Pages'}</button><button className={drawerTab === 'outline' ? 'active' : ''} onClick={() => setDrawerTab('outline')}>{ar ? 'الفهرس' : 'Outline'}</button></div>
-            <div className="drawer-content">{drawerTab === 'pages' ? <div className="thumb-grid">{Array.from({ length: opened.pageCount }, (_, index) => <Thumbnail key={index} page={index + 1} selected={page === index + 1} click={() => jump(index + 1)}/>)}</div> : outlineRows.length ? <div className="outline-list">{outlineRows.map(({ item, depth }, index) => <button key={index} style={{ paddingInlineStart: 9 + depth * 13 }} onClick={() => void jumpOutline(item)}>{item.title}</button>)}</div> : <div className="drawer-empty">{ar ? 'لا يحتوي الملف على فهرس' : 'No outline in this document'}</div>}</div>
+          <div className="drawer-inner"><div className="drawer-head"><span>{t.document}</span><button className="icon-button" title={t.closeDrawer} aria-label={t.closeDrawer} onClick={() => setDrawer(false)}><PanelLeftClose size={17}/></button></div><div className="drawer-tabs"><button className={drawerTab === 'pages' ? 'active' : ''} onClick={() => setDrawerTab('pages')}>{t.pages}</button><button className={drawerTab === 'outline' ? 'active' : ''} onClick={() => setDrawerTab('outline')}>{t.outline}</button></div>
+            <div className="drawer-content">{drawerTab === 'pages' ? <div className="thumb-grid">{Array.from({ length: opened.pageCount }, (_, index) => <Thumbnail key={index} page={index + 1} selected={page === index + 1} click={() => jump(index + 1)}/>)}</div> : outlineRows.length ? <div className="outline-list">{outlineRows.map(({ item, depth }, index) => <button key={index} style={{ paddingInlineStart: 9 + depth * 13 }} onClick={() => void jumpOutline(item)}>{item.title}</button>)}</div> : <div className="drawer-empty">{t.noOutline}</div>}</div>
           </div></motion.aside>}</AnimatePresence>
         <main className="reader-main">
-          <div className="reader-toolbar"><div className="toolbar-group"><button className="icon-button" title={drawer ? 'Hide thumbnails' : 'Show thumbnails'} aria-label="Toggle thumbnails" onClick={() => setDrawer(!drawer)}>{drawer ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}</button><span className="toolbar-separator"/><button className="icon-button" disabled={page <= 1} title="Previous page" aria-label="Previous page" onClick={() => jump(page - 1)}><ChevronLeft size={18}/></button><input className="page-input" aria-label="Page number" value={pageInput} onChange={e => setPageInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') jump(Number(pageInput) || page); }} onBlur={() => jump(Number(pageInput) || page)}/><span className="page-total">/ {opened.pageCount}</span><button className="icon-button" disabled={page >= opened.pageCount} title="Next page" aria-label="Next page" onClick={() => jump(page + 1)}><ChevronRight size={18}/></button></div>
-            <div className="toolbar-group zoom-group"><button className="icon-button" title="Zoom out" aria-label="Zoom out" onClick={() => { setFit('custom'); setZoom(Math.max(0.3, renderedWidth / pageSize.width - 0.1)); }}><Minus size={17}/></button><span className="zoom-value">{effectiveZoom}%</span><button className="icon-button" title="Zoom in" aria-label="Zoom in" onClick={() => { setFit('custom'); setZoom(Math.min(3, renderedWidth / pageSize.width + 0.1)); }}><Plus size={17}/></button><span className="toolbar-separator"/><button className={`fit-button ${fit === 'width' ? 'selected' : ''}`} onClick={() => setFit('width')}>{ar ? 'العرض' : 'Fit width'}</button><button className={`fit-button ${fit === 'page' ? 'selected' : ''}`} onClick={() => setFit('page')} title="Fit page"><Maximize2 size={15}/></button></div>
-            <div className="toolbar-group"><button className="icon-button" title="Undo" aria-label="Undo" disabled={!history.length} onClick={undo}><RotateCcw size={17}/></button></div>
+          <div className="reader-toolbar"><div className="toolbar-group"><button className="icon-button" title={drawer ? t.hideThumbnails : t.showThumbnails} aria-label={t.toggleThumbnails} onClick={() => setDrawer(!drawer)}>{drawer ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}</button><span className="toolbar-separator"/><button className="icon-button" disabled={page <= 1} title={t.previousPage} aria-label={t.previousPage} onClick={() => jump(page - 1)}><ChevronLeft size={18}/></button><input className="page-input" aria-label={t.pageNumber} value={pageInput} onChange={e => setPageInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') jump(Number(pageInput) || page); }} onBlur={() => jump(Number(pageInput) || page)}/><span className="page-total">/ {opened.pageCount}</span><button className="icon-button" disabled={page >= opened.pageCount} title={t.nextPage} aria-label={t.nextPage} onClick={() => jump(page + 1)}><ChevronRight size={18}/></button></div>
+            <div className="toolbar-group zoom-group"><button className="icon-button" title={t.zoomOut} aria-label={t.zoomOut} onClick={() => { setFit('custom'); setZoom(Math.max(0.3, renderedWidth / pageSize.width - 0.1)); }}><Minus size={17}/></button><span className="zoom-value">{effectiveZoom}%</span><button className="icon-button" title={t.zoomIn} aria-label={t.zoomIn} onClick={() => { setFit('custom'); setZoom(Math.min(3, renderedWidth / pageSize.width + 0.1)); }}><Plus size={17}/></button><span className="toolbar-separator"/><button className={`fit-button ${fit === 'width' ? 'selected' : ''}`} onClick={() => setFit('width')}>{t.fitWidth}</button><button className={`fit-button ${fit === 'page' ? 'selected' : ''}`} onClick={() => setFit('page')} title={t.fitPage}><Maximize2 size={15}/></button></div>
+            <div className="toolbar-group"><button className="icon-button" title={t.undo} aria-label={t.undo} disabled={!history.length} onClick={undo}><RotateCcw size={17}/></button></div>
           </div>
-          <div className="viewer-scroll" ref={viewerRef} onScroll={() => setSelection(null)}><div className="page-stage">{pdf && <PdfCanvas key={`${opened.path}-${page}`} page={page} width={renderedWidth} pageWidth={pageSize.width} pageHeight={pageSize.height} documentDark={documentDark} annotations={annotations} tool={tool} color={color} thickness={thickness} onAdd={addAnnotation} onUpdate={updateAnnotation} onErase={eraseAnnotation} onSelection={captureSelection} activeTextBoxId={activeTextBoxId} onActiveTextBoxChange={setActiveTextBoxId}/>}</div></div>
-          <div className="bottom-dock"><div className="tool-list">{tools.map(item => <button key={item.id} className={`tool-button ${tool === item.id ? 'active' : ''}`} onClick={() => { setTool(item.id); setSelection(null); }} title={item.label} aria-label={item.label} aria-pressed={tool === item.id}><item.icon size={19} strokeWidth={1.9}/><span>{item.label}</span></button>)}</div><span className="dock-divider"/><div className="color-list" aria-label="Annotation colors">{COLORS.map(item => <button key={item.value} title={item.name} aria-label={item.name} aria-pressed={color === item.value} className={`swatch ${color === item.value ? 'selected' : ''}`} style={{ backgroundColor: item.value }} onClick={() => setColor(item.value)}/>)}</div>{(tool === 'pen' || tool === 'highlighter') && <label className="thickness-control" title="Stroke thickness"><span>{thickness}px</span><input type="range" min="2" max="18" value={thickness} aria-label="Stroke thickness" onChange={e => setThickness(Number(e.target.value))}/></label>}</div>
+          <div className="viewer-scroll" ref={viewerRef} onScroll={() => setSelection(null)}><div className="page-stage">{pdf && <PdfCanvas key={`${opened.path}-${page}`} page={page} width={renderedWidth} pageWidth={pageSize.width} pageHeight={pageSize.height} documentDark={documentDark} annotations={annotations} tool={tool} color={color} thickness={thickness} onAdd={addAnnotation} onUpdate={updateAnnotation} onErase={eraseAnnotation} onSelection={captureSelection} activeTextBoxId={activeTextBoxId} onActiveTextBoxChange={setActiveTextBoxId} language={settings.language}/>}</div></div>
+          <div className="bottom-dock"><div className="tool-list">{tools.map(item => <button key={item.id} className={`tool-button ${tool === item.id ? 'active' : ''}`} onClick={() => { setTool(item.id); setSelection(null); }} title={item.label} aria-label={item.label} aria-pressed={tool === item.id}><item.icon size={19} strokeWidth={1.9}/><span>{item.label}</span></button>)}</div><span className="dock-divider"/><div className="color-list" aria-label={t.annotationColors}>{COLORS.map(item => <button key={item.value} title={item.name} aria-label={item.name} aria-pressed={color === item.value} className={`swatch ${color === item.value ? 'selected' : ''}`} style={{ backgroundColor: item.value }} onClick={() => setColor(item.value)}/>)}</div>{(tool === 'pen' || tool === 'highlighter') && <label className="thickness-control" title={t.strokeThickness}><span>{thickness}px</span><input type="range" min="2" max="18" value={thickness} aria-label={t.strokeThickness} onChange={e => setThickness(Number(e.target.value))}/></label>}</div>
         </main>
-      </Document> : <div className="empty-workspace" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const path = (e.dataTransfer.files[0] as File & { path?: string })?.path; if (path) void loadPath(path); }}><div className="empty-glow"/><div className="empty-art"><div className="paper back"/><div className="paper front"><div/><div/><div/><div/></div><span className="art-badge"><PenLine size={18}/></span></div><div className="eyebrow">YOUR READING SPACE</div><h1>{ar ? 'كل أفكارك، على الصفحة' : 'Read closely. Think freely.'}</h1><p>{ar ? 'افتح ملف PDF، أضف تعليقاتك، وترجم أي نص محدد دون مغادرة الصفحة.' : 'Open a PDF to read, annotate, and translate without leaving the page.'}</p><button className="primary-button empty-open" onClick={chooseFile}><FilePlus2 size={17}/>{ar ? 'فتح مستند PDF' : 'Open a PDF document'}</button><span className="drop-hint">{ar ? 'أو اسحب الملف إلى هذه النافذة' : 'or drop a PDF anywhere in this window'}</span></div>}
+      </Document> : <div className="empty-workspace" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const path = (e.dataTransfer.files[0] as File & { path?: string })?.path; if (path) void loadPath(path); }}><div className="empty-glow"/><div className="empty-art"><div className="paper back"/><div className="paper front"><div/><div/><div/><div/></div><span className="art-badge"><PenLine size={18}/></span></div><div className="eyebrow">{t.readingSpace}</div><h1>{t.welcome}</h1><p>{t.welcomeDescription}</p><button className="primary-button empty-open" onClick={chooseFile}><FilePlus2 size={17}/>{t.openDocument}</button><span className="drop-hint">{t.dropHint}</span></div>}
       <TranslateSidebar open={translateOpen} close={() => setTranslateOpen(false)} text={selection?.text || translationSource} result={translated} busy={translating} error={translationError} source={source} target={target} detected={detected} setSource={setSource} setTarget={setTarget} swap={swapLanguages} translate={() => void translate()} onInsertTextBox={insertTranslationTextBox} notify={notify} language={settings.language}/>
     </div>
-    {selection && <div className="selection-pill" style={{ top: selection.top, left: selection.left }}><button onMouseDown={e => e.preventDefault()} onClick={translateSelection}><Languages size={15}/>{ar ? 'ترجمة' : 'Translate'}</button><span/><button onMouseDown={e => e.preventDefault()} onClick={highlightSelection}><Highlighter size={15}/>{ar ? 'تظليل' : 'Highlight'}</button></div>}
-    <AnimatePresence>{settingsOpen && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={e => { if (e.target === e.currentTarget) setSettingsOpen(false); }}><motion.div className="settings-modal" initial={{ opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96, y: 10 }} role="dialog" aria-modal="true" aria-label="Settings"><div className="settings-head"><div><div className="eyebrow">PREFERENCES</div><h2>{ar ? 'الإعدادات' : 'Settings'}</h2></div><button className="icon-button" title="Close settings" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18}/></button></div><div className="settings-body"><label className="settings-field"><span>{ar ? 'لغة الواجهة' : 'Interface language'}</span><select value={settings.language} onChange={e => setSettings({ ...settings, language: e.target.value as Settings['language'] })}><option value="en">English</option><option value="ar">العربية</option></select></label><label className="settings-field"><span>{ar ? 'مزود الترجمة' : 'Translation provider'}</span><select value={settings.provider} onChange={e => setSettings({ ...settings, provider: e.target.value as Settings['provider'] })}><option value="mymemory">MyMemory · Free</option><option value="libre">LibreTranslate · Custom</option><option value="deepl">DeepL Free · API key</option></select></label>{settings.provider === 'libre' && <><label className="settings-field"><span>LibreTranslate endpoint</span><input placeholder="https://libretranslate.example.com/" value={settings.libreEndpoint} onChange={e => setSettings({ ...settings, libreEndpoint: e.target.value })}/></label><label className="settings-field"><span>API key · optional</span><input type="password" value={settings.libreKey} onChange={e => setSettings({ ...settings, libreKey: e.target.value })}/></label></>}{settings.provider === 'deepl' && <label className="settings-field"><span>DeepL Free API key</span><input type="password" value={settings.deeplKey} onChange={e => setSettings({ ...settings, deeplKey: e.target.value })}/></label>}<p className="settings-note">{ar ? 'تُحفظ الإعدادات على هذا الجهاز. ترسل الترجمة النص المحدد إلى المزود المختار.' : 'Preferences stay on this device. Translation sends selected text to the chosen provider.'}</p></div><div className="settings-footer"><button className="primary-button" onClick={() => setSettingsOpen(false)}><Check size={16}/>{ar ? 'تم' : 'Done'}</button></div></motion.div></motion.div>}</AnimatePresence>
+    {selection && <div className="selection-pill" style={{ top: selection.top, left: selection.left }}><button onMouseDown={e => e.preventDefault()} onClick={translateSelection}><Languages size={15}/>{t.translate}</button><span/><button onMouseDown={e => e.preventDefault()} onClick={highlightSelection}><Highlighter size={15}/>{t.highlight}</button></div>}
+    <AnimatePresence>{settingsOpen && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={e => { if (e.target === e.currentTarget) setSettingsOpen(false); }}><motion.div className="settings-modal" initial={{ opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96, y: 10 }} role="dialog" aria-modal="true" aria-label={t.settings}><div className="settings-head"><div><div className="eyebrow">{t.preferences}</div><h2>{t.settings}</h2></div><button className="icon-button" title={t.closeSettings} aria-label={t.closeSettings} onClick={() => setSettingsOpen(false)}><X size={18}/></button></div><div className="settings-body"><label className="settings-field"><span>{t.interfaceLanguage}</span><select value={settings.language} onChange={e => setSettings({ ...settings, language: e.target.value as Settings['language'] })}>{UI_LANGUAGES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label><label className="settings-field"><span>{t.provider}</span><select value={settings.provider} onChange={e => setSettings({ ...settings, provider: e.target.value as Settings['provider'] })}><option value="mymemory">MyMemory · Free</option><option value="libre">LibreTranslate · Custom</option><option value="deepl">DeepL Free · API key</option></select></label>{settings.provider === 'libre' && <><label className="settings-field"><span>{t.libreEndpoint}</span><input placeholder="https://libretranslate.example.com/" value={settings.libreEndpoint} onChange={e => setSettings({ ...settings, libreEndpoint: e.target.value })}/></label><label className="settings-field"><span>{t.apiKeyOptional}</span><input type="password" value={settings.libreKey} onChange={e => setSettings({ ...settings, libreKey: e.target.value })}/></label></>}{settings.provider === 'deepl' && <label className="settings-field"><span>{t.deeplKey}</span><input type="password" value={settings.deeplKey} onChange={e => setSettings({ ...settings, deeplKey: e.target.value })}/></label>}<p className="settings-note">{t.settingsNote}</p></div><div className="settings-footer"><button className="primary-button" onClick={() => setSettingsOpen(false)}><Check size={16}/>{t.done}</button></div></motion.div></motion.div>}</AnimatePresence>
     <AnimatePresence>{toast && <motion.div className="toast" role="status" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><Check size={16}/><span>{toast}</span></motion.div>}</AnimatePresence>
-    {busy && <div className="busy-indicator"><div className="loading-ring"/>{ar ? 'جارٍ المعالجة…' : 'Working…'}</div>}
+    {busy && <div className="busy-indicator"><div className="loading-ring"/>{t.working}</div>}
   </div>;
 }

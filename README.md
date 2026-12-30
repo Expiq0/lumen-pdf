@@ -1,6 +1,6 @@
 # Lumen PDF
 
-A dark-first desktop PDF reader and annotator built with Tauri 2, Rust, React, TypeScript, and Tailwind CSS. The layout keeps the document central, places thumbnails and outline on the left, and opens translation on the right. Arabic interface copy and RTL text entry are included.
+A dark-first desktop PDF reader and annotator built with Tauri 2, Rust, React, TypeScript, and Tailwind CSS. The layout keeps the document central, places thumbnails and outline beside it, and opens a translation panel. Users can choose Arabic, English, French, Spanish, or Turkish for the interface in Settings; the choice persists on this device. Arabic uses a right-to-left interface and text entry.
 
 ## Download for Windows
 

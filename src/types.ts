@@ -9,7 +9,8 @@ export type CardAnnotation = BaseAnnotation & { kind: 'card'; x: number; y: numb
 export type Annotation = StrokeAnnotation | SelectionAnnotation | TextAnnotation | CardAnnotation;
 export type OpenedPdf = { name: string; path: string; base64: string; annotations: string; pageCount: number };
 export type Provider = 'mymemory' | 'libre' | 'deepl';
-export type Settings = { provider: Provider; libreEndpoint: string; libreKey: string; deeplKey: string; language: 'en' | 'ar' };
+import type { UiLanguage } from './i18n';
+export type Settings = { provider: Provider; libreEndpoint: string; libreKey: string; deeplKey: string; language: UiLanguage };
 export const DEFAULT_SETTINGS: Settings = { provider: 'mymemory', libreEndpoint: '', libreKey: '', deeplKey: '', language: 'en' };
 export const COLORS = [
   { name: 'Amber Yellow', value: '#f7ca52' }, { name: 'Neon Lime', value: '#a6ea59' },
